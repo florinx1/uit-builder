@@ -265,6 +265,7 @@
     return true;
   };
 
+  const EU_CC = ['AT', 'BE', 'BG', 'CY', 'CZ', 'DE', 'DK', 'EE', 'EL', 'GR', 'ES', 'FI', 'FR', 'HR', 'HU', 'IE', 'IT', 'LT', 'LU', 'LV', 'MT', 'NL', 'PL', 'PT', 'RO', 'SE', 'SI', 'SK', 'XI'];
   /* ---------- validare ---------- */
   C.validate = (h, lines, nc8) => {
     const E = [], W = [];
@@ -283,7 +284,13 @@
     req(h.docType, 'Lipsește tipul documentului.');
     req(h.docDate, 'Lipsește data documentului.');
     if (String(h.docType) === '20') req(h.docNo, 'Pentru factură (20) trebuie trecut numărul documentului.');
-    if (h.carVat && !/^[A-Z]{2}[A-Z0-9]{2,13}$/.test(String(h.carVat).replace(/\s/g, ''))) E.push(`CUI transportator invalid: „${h.carVat}” (format așteptat ex. RO36069738).`);
+    if (h.carVat) {
+      const cv = String(h.carVat).replace(/\s/g, ''), ccar = String(h.carCC || '').toUpperCase();
+      if (ccar === 'RO') { if (!/^(RO)?\d{2,10}$/.test(cv)) E.push(`CUI transportator invalid: „${h.carVat}” (ex. RO36069738 sau 36069738 pentru neplătitori de TVA).`); }
+      else if (EU_CC.includes(ccar)) { if (!/^[A-Z]{2}[A-Z0-9+*]{2,13}$/.test(cv)) E.push(`Cod TVA transportator invalid: „${h.carVat}” (trebuie cu prefixul țării, ex. ${ccar === 'GR' ? 'EL' : ccar}123456789).`); }
+      else if (!/^[A-Z0-9-]{2,20}$/i.test(cv)) E.push(`Cod transportator invalid: „${h.carVat}”.`);
+    }
+    if (h.carCC && !/^[A-Z]{2}$/.test(String(h.carCC))) E.push('Țara transportatorului trebuie să fie un cod de 2 litere (ex. RO, PL).');
     if (h.carName && /^[A-Z]{2}\d{4,}$/.test(String(h.carName).replace(/\s/g, ''))) E.push('Numele transportatorului arată ca un CUI – verifică dacă nu sunt inversate.');
     if (h.supVat && !/^[A-Z]{2}[A-Z0-9]{2,13}$/.test(String(h.supVat).replace(/\s/g, ''))) E.push(`Cod TVA partener invalid: „${h.supVat}”.`);
     if (!lines.length) E.push('Nu există linii de marfă.');

@@ -14,6 +14,7 @@
     ['100401', '401 – Echipament comercial'], ['100501', '501 – Mijloace fixe'], ['100601', '601 – Consum propriu'],
     ['100703', '703 – Livrare cu instalare'], ['100801', '801 – Leasing'], ['100802', '802 – Bunuri în garanție'],
     ['100901', '901 – Operațiuni scutite'], ['101001', '1001 – Investiție în curs'], ['101101', '1101 – Donații'], ['109901', '9901 – Altele']];
+  const EU = ['AT', 'BE', 'BG', 'CY', 'CZ', 'DE', 'DK', 'EE', 'EL', 'GR', 'ES', 'FI', 'FR', 'HR', 'HU', 'IE', 'IT', 'LT', 'LU', 'LV', 'MT', 'NL', 'PL', 'PT', 'RO', 'SE', 'SI', 'SK', 'XI'];
   const DOCTYPES = [['10', '10 – CMR'], ['20', '20 – Factură'], ['30', '30 – Aviz de însoțire'], ['9999', '9999 – Altele']];
 
   /* ================= STARE ================= */
@@ -213,8 +214,9 @@
         </fieldset>
         <fieldset><legend>Transportator</legend>
           <label>Transportator<select id="carSel">${carOptions()}</select></label>
-          <div class="inline">${f('carVat', 'CUI *', h.carVat)}<button class="btn sm" id="btnAnaf" title="Completează denumirea din registrul ANAF">ANAF</button></div>
-          ${f('carName', 'Denumire *', h.carName)}${f('carCC', 'Țara *', h.carCC, 'maxlength="2"')}
+          ${f('carCC', 'Țara transportatorului *', h.carCC, 'maxlength="2" placeholder="RO, PL, DE…"')}
+          <div class="inline">${f('carVat', (h.carCC || 'RO') === 'RO' ? 'CUI *' : 'Cod TVA *', h.carVat, (h.carCC || 'RO') === 'RO' ? 'placeholder="ex. RO36069738"' : 'placeholder="ex. ' + esc(h.carCC) + '1234567890"')}<button class="btn sm" id="btnAnaf" title="${(h.carCC || 'RO') === 'RO' ? 'Completează denumirea din registrul ANAF' : EU.includes(h.carCC) ? 'Verifică codul de TVA în VIES (UE) și preia denumirea' : 'Transportator din afara UE – completează manual'}" ${(h.carCC || 'RO') !== 'RO' && !EU.includes(h.carCC) ? 'disabled' : ''}>${(h.carCC || 'RO') === 'RO' ? 'ANAF' : 'VIES'}</button></div>
+          ${f('carName', 'Denumire *', h.carName)}
           <div class="inline">${f('vehicle', 'Nr. auto *', h.vehicle)}${f('trailer1', 'Remorcă 1', h.trailer1)}${f('trailer2', 'Remorcă 2', h.trailer2)}</div>
         </fieldset>
         <fieldset><legend>Încărcare</legend>
@@ -251,10 +253,12 @@
       el.addEventListener('change', () => {
         const k = el.dataset.h; S.h[k] = el.value.trim();
         if (['supVat', 'carVat', 'vehicle', 'trailer1', 'trailer2', 'supCC', 'carCC', 'loadCC', 'unloadCounty'].includes(k)) { S.h[k] = S.h[k].toUpperCase().replace(/\s/g, ''); el.value = S.h[k]; }
+        if (k === 'carName' && S.h.carName) { S.h.carName = S.h.carName.toUpperCase(); el.value = S.h.carName; S.h.carShort = S.h.carName.split(' ')[0]; }
         if (k === 'transportDate' && String(S.h.docType) === '10') { S.h.docDate = S.h.transportDate; const dd = $('#h_docDate'); if (dd) dd.value = S.h.docDate; }
         if (k === 'transportDate' && S.h.transportDate) loadNc8(+S.h.transportDate.slice(0, 4)).then(renderLines);
         if (k === 'docType') { if (S.h.docType === '10') { S.h.docNo = ''; S.h.docDate = S.h.transportDate; } rerenderHeader(); }
         if (k === 'purpose') S.uits.forEach(u => u.lines.forEach(l => l.purpose = S.h.purpose));
+        if (k === 'carCC') { rerenderHeader(); const v = $('#h_carVat'); v && v.focus(); return; }
         renderCheck();
       });
     });
@@ -266,7 +270,7 @@
       else { const a = S.cfg.addresses[+v]; S.h.unloadCounty = a.county; S.h.unloadCity = a.city; S.h.unloadStreet = a.street; }
       rerenderHeader();
     };
-    $('#btnAnaf').onclick = e => { e.preventDefault(); anafLookup(); };
+    $('#btnAnaf').onclick = e => { e.preventDefault(); carrierLookup(); };
     $('#btnVies').onclick = e => { e.preventDefault(); viesLookup(); };
   }
   function rerenderHeader() { $('#hdrCard').innerHTML = '<h2><span class="step">3</span> Date transport</h2>' + headerHtml(); bindHeader(); renderCheck(); }
@@ -282,6 +286,27 @@
   }
 
   /* ---- ANAF / VIES ---- */
+  function carrierLookup() {
+    const cc = (S.h.carCC || 'RO').toUpperCase();
+    if (cc === 'RO') return anafLookup();
+    if (EU.includes(cc)) return viesCarrier(cc);
+    toast('Transportator din afara UE: completează manual codul și denumirea.', 'warn');
+  }
+  async function viesCarrier(cc) {
+    const raw = (S.h.carVat || ($('#h_carVat') || {}).value || '').toUpperCase().replace(/[\s.-]/g, '');
+    const num = raw.replace(new RegExp('^' + cc), '').replace(/^EL/, '');
+    if (!num) return toast('Scrie întâi codul de TVA al transportatorului.', 'err');
+    busy(true, 'Verific în VIES…');
+    try {
+      const d = await API.call('vies', { cc, num });
+      if (!d.valid) { toast(`VIES: codul ${cc}${num} NU este valid în UE.`, 'err'); return; }
+      S.h.carVat = cc + num;
+      if (d.name && d.name.trim() && d.name.trim() !== '---') { S.h.carName = d.name.trim().toUpperCase(); S.h.carShort = S.h.carName.split(' ')[0]; toast('VIES: cod valid – ' + d.name); }
+      else toast('VIES: cod valid, dar ' + cc + ' nu publică denumirea firmei. Scrie-o manual (de pe CMR).', 'warn');
+      rerenderHeader();
+      if (S.h.carName) offerSaveCarrier();
+    } catch (e) { toast(e.message, 'err'); } finally { busy(false); }
+  }
   async function anafLookup() {
     const cui = (S.h.carVat || $('#h_carVat').value).replace(/\D/g, '');
     if (!cui) return toast('Scrie întâi CUI-ul transportatorului.', 'err');
@@ -315,9 +340,9 @@
     } catch (e) { toast(e.message, 'err'); } finally { busy(false); }
   }
   function newCarrier() {
-    S.h.carVat = ''; S.h.carName = ''; S.h.carShort = ''; S.h.vehicle = ''; S.h.trailer1 = '';
-    rerenderHeader(); $('#h_carVat').focus();
-    toast('Scrie CUI-ul și apasă ANAF.');
+    S.h.carVat = ''; S.h.carName = ''; S.h.carShort = ''; S.h.vehicle = ''; S.h.trailer1 = ''; S.h.carCC = S.h.carCC || 'RO';
+    rerenderHeader(); $('#h_carCC').focus();
+    toast('Alege țara transportatorului, scrie codul și apasă ANAF (RO) sau VIES (UE).');
   }
   function newSupplier() {
     modal(`<h3>Furnizor nou</h3>
