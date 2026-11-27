@@ -13,10 +13,13 @@ const SHEETS = {
 const SHEET_NAMES = { users: 'Utilizatori', parts: 'Piese', config: 'Config', hist: 'Istoric' };
 const DRIVE_FOLDER = 'UIT Builder - Istoric';
 const TOKEN_DAYS = 30;
+// ID-ul Google Sheet-ului cu date (din URL: /spreadsheets/d/<ID>/edit)
+const SPREADSHEET_ID = '1WLIaKOg_KP_Dw_kINUgC8L0hDdiqe7BL4hyKvtB-CP0';
+const ss_ = () => SpreadsheetApp.openById(SPREADSHEET_ID);
 
 /* ---------- configurare inițială (rulează o dată din editor) ---------- */
 function setup() {
-  const ss = SpreadsheetApp.getActive();
+  const ss = ss_();
   Object.keys(SHEETS).forEach(k => {
     let sh = ss.getSheetByName(SHEET_NAMES[k]);
     if (!sh) sh = ss.insertSheet(SHEET_NAMES[k]);
@@ -31,7 +34,7 @@ function setup() {
   const props = PropertiesService.getScriptProperties();
   if (!props.getProperty('SECRET')) props.setProperty('SECRET', Utilities.getUuid() + Utilities.getUuid());
   getFolder_();
-  SpreadsheetApp.getUi && Logger.log('Gata. Schimbă PIN-urile din foaia Utilizatori.');
+  Logger.log('Gata. Schimbă PIN-urile din foaia Utilizatori.');
 }
 
 /* ---------- HTTP ---------- */
@@ -59,7 +62,7 @@ function doPost(e) {
 }
 const json_ = o => ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
 const ok_ = d => json_({ ok: true, data: d });
-const sheet_ = k => SpreadsheetApp.getActive().getSheetByName(SHEET_NAMES[k]);
+const sheet_ = k => ss_().getSheetByName(SHEET_NAMES[k]);
 
 /* ---------- autentificare ---------- */
 function listUsers_() {
