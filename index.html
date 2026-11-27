@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UIT Builder · Inter Cargo Grup</title>
+<link rel="stylesheet" href="css/app.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%226%22 fill=%22%2314365f%22/%3E%3Ctext x=%2216%22 y=%2221%22 font-size=%2213%22 font-family=%22Arial%22 font-weight=%22700%22 fill=%22white%22 text-anchor=%22middle%22%3EUIT%3C/text%3E%3C/svg%3E">
+<script src="lib/pdf.min.js"></script>
+<script src="lib/jszip.min.js"></script>
+<script src="js/config.js"></script>
+<script src="js/template.js"></script>
+<script src="js/core.js"></script>
+<script src="js/app.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo">ICG</span><div><b>UIT Builder</b><small>RO e-Transport · Inter Cargo Grup</small></div></div>
+  <nav>
+    <button class="tab on" data-tab="nou">UIT nou</button>
+    <button class="tab" data-tab="istoric">Istoric</button>
+    <button class="tab" data-tab="piese">Piese & coduri NC</button>
+    <button class="tab" data-tab="setari">Setări</button>
+  </nav>
+  <div class="user"><span id="who"></span><button class="btn sm ghost" id="btnLogout" hidden>Ieșire</button></div>
+</header>
+
+<div id="login" hidden>
+  <form id="loginForm" class="card loginbox">
+    <h2>UIT Builder</h2>
+    <label>Utilizator<select id="loginUser"></select></label>
+    <label>PIN<input id="loginPin" type="password" inputmode="numeric" autocomplete="current-password"></label>
+    <button class="btn" type="submit">Intră</button>
+    <p class="bad" id="loginErr"></p>
+  </form>
+</div>
+
+<main id="app" hidden>
+  <div class="page" id="page-nou"></div>
+  <div class="page" id="page-istoric" hidden></div>
+  <div class="page" id="page-piese" hidden></div>
+  <div class="page" id="page-setari" hidden></div>
+</main>
+
+<div id="modal" hidden><div class="modalbox" id="modalBody"></div></div>
+<div id="busy" hidden><div class="spinner"></div><span id="busyMsg">Se lucrează…</span></div>
+<div id="toasts"></div>
+</body>
+</html>

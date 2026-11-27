@@ -1,0 +1,123 @@
+{
+ "suppliers": [
+  {
+   "id": "BROCK",
+   "vat": "DE812573856",
+   "name": "BROCK KEHRTECHNIK GMBH",
+   "cc": "DE",
+   "doc": 20,
+   "nc": "",
+   "load": {
+    "cc": "DE",
+    "city": "",
+    "street": ""
+   },
+   "short": "BROCK",
+   "note": "Foton Germania (facturi CI-RC...)"
+  },
+  {
+   "id": "ABERG",
+   "vat": "PL8322093448",
+   "name": "ABERG SERVICE SPOLKA Z OGRANICZONA",
+   "cc": "PL",
+   "doc": 10,
+   "nc": "87169090",
+   "load": {
+    "cc": "PL",
+    "city": "WIELUN",
+    "street": "Rymarkiewicz nr. 6"
+   },
+   "short": "ABERG"
+  },
+  {
+   "id": "WIELTON",
+   "vat": "PL8992462770",
+   "name": "WIELTON SA",
+   "cc": "PL",
+   "doc": 20,
+   "nc": "87169090",
+   "load": {
+    "cc": "PL",
+    "city": "WIELUN",
+    "street": "Rymarkiewicz nr. 6"
+   },
+   "short": "WIELTON"
+  },
+  {
+   "id": "POWERTRUCK",
+   "vat": "PL7393466689",
+   "name": "POWER TRUCK POLAND SP. Z.O.O.",
+   "cc": "PL",
+   "doc": 20,
+   "nc": "87046000",
+   "load": {
+    "cc": "PL",
+    "city": "GDANSK",
+    "street": "Lubowidzka 33, 80-174"
+   },
+   "short": "POWERTRUCK"
+  }
+ ],
+ "carriers": [
+  {
+   "vat": "RO36069738",
+   "name": "RABEN LOGISTICS ROMANIA SRL",
+   "cc": "RO",
+   "veh": "B01RAB",
+   "trl": "",
+   "short": "RABEN"
+  },
+  {
+   "vat": "RO32990089",
+   "name": "TRAILER PARC SRL",
+   "cc": "RO",
+   "veh": "SJ82MSI",
+   "trl": "SJ82TRP",
+   "short": "TRAILER PARC SRL"
+  },
+  {
+   "vat": "RO31367890",
+   "name": "SOLO TRANS LOGISTIC SRL",
+   "cc": "RO",
+   "veh": "W53ELD",
+   "trl": "",
+   "short": "SOLO TRANS LOGISTIC SRL"
+  }
+ ],
+ "presets": [
+  {
+   "id": "eaumark",
+   "label": "FOTON eAumark – șasiu",
+   "sup": "POWERTRUCK",
+   "nc": "87046000",
+   "name": "Podwozie FOTON eAUMARK",
+   "w": 3050,
+   "model": "eAUMARK",
+   "purpose": 100101
+  },
+  {
+   "id": "wielton_zw",
+   "label": "Wielton – suprastructură basculantă",
+   "sup": "WIELTON",
+   "nc": "87169090",
+   "name": "ZABUDOWA WYWROTKA ZW WIELTON",
+   "w": 4300,
+   "model": "",
+   "purpose": 100201
+  }
+ ],
+ "addresses": [
+  {
+   "label": "ICG Bragadiru (implicit)",
+   "county": "IF",
+   "city": "BRAGADIRU",
+   "street": "Soseaua Centurii 5-7"
+  },
+  {
+   "label": "București – B-dul Iuliu Maniu 592A",
+   "county": "B",
+   "city": "BUCURESTI",
+   "street": "B-DUL IULIU MANIU 592A"
+  }
+ ]
+}
