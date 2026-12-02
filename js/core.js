@@ -87,6 +87,7 @@
     if (/PACKING LIST/i.test(t) && /Nr indeksu|Number of index/i.test(t)) return 'aberg_packing';
     if (/Sales Order/i.test(t) && /ABERG/i.test(t)) return 'aberg_so';
     if (/Commercial invoice/i.test(t) && /Part Number/i.test(t)) return 'foton_invoice';
+    if (/Packing list/i.test(t) && /Line Weight/i.test(t) && /Parts No/i.test(t)) return 'brock_packing';
     return 'unknown';
   };
 
@@ -121,6 +122,36 @@
     const sum = C.r2(res.lines.reduce((s, x) => s + (x.value || 0), 0));
     res.sum = sum;
     if (res.total !== null && Math.abs(sum - res.total) > 0.011) res.warnings.push(`Suma liniilor (${sum}) diferă de totalul facturii (${res.total}).`);
+    return res;
+  };
+
+  /* ---------- Brock / Foton DE: packing list (greutate TOTALĂ pe linie) ---------- */
+  C.parseBrockPacking = items => {
+    const L = C.lines(items);
+    const t = L.map(l => l.text).join('\n');
+    const res = { kind: 'brock_packing', lines: [], warnings: [] };
+    const no = t.match(/No\.:\s*(PL-[A-Z0-9-]+)/i); res.number = no ? no[1] : '';
+    const sh = res.number.match(/-(B\d+)$/i); res.shipment = sh ? sh[1].toUpperCase() : res.number;
+    const ref = res.number.replace(/^PL-/, '').replace(/-B\d+$/i, ''); res.invoiceRef = ref ? 'CI-' + ref : '';
+    const dt = t.match(/Date:\s*(\d{4}-\d{2}-\d{2})/); res.date = dt ? dt[1] : '';
+    const wh = t.match(/Warehouse:\s*([^\n|]+)/); res.warehouse = wh ? wh[1].trim() : '';
+    const tq = t.match(/Total Quantity\s*(\d+)/); res.totalQty = tq ? +tq[1] : null;
+    const H = re => items.find(i => re.test(i.s.trim()));
+    const hW = H(/^Line Weight/i), hP = H(/^Parts No/i), hD = H(/^Description of Goods/i), hU = H(/^Unit$/i), hQ = H(/^Qty$/i);
+    if (!hW || !hP || !hU || !hQ) { res.warnings.push('Nu am găsit coloanele în packing list.'); return res; }
+    const wX0 = hW.x - 20, pX0 = hP.x - 45, dX0 = hD ? hD.x - 10 : hP.x + 80, uX0 = hU.x - 8, qX0 = hQ.x - 12, cX0 = hQ.x + 30;
+    for (const l of L) {
+      const it = l.items;
+      const w = it.find(i => i.x >= wX0 && i.x < pX0 && /^\d+([.,]\d+)?$/.test(i.s.trim()));
+      const pn = it.find(i => i.x >= pX0 && i.x < dX0 && /^[A-Z0-9][A-Z0-9_./-]{3,}$/i.test(i.s.trim()));
+      const u = it.find(i => i.x >= uX0 && i.x < qX0 && /^[A-Z]{1,4}$/.test(i.s.trim()));
+      const q = it.find(i => i.x >= qX0 && i.x < cX0 && /^\d+([.,]\d+)?$/.test(i.s.trim()));
+      if (!w || !pn || !u || !q) continue;
+      res.lines.push({ pn: pn.s.trim(), qty: C.num(q.s), um: u.s.trim(), weight: C.num(w.s) });
+    }
+    res.sumWeight = C.r2(res.lines.reduce((a, x) => a + (x.weight || 0), 0));
+    res.sumQty = res.lines.reduce((a, x) => a + (x.qty || 0), 0);
+    if (res.totalQty !== null && res.sumQty !== res.totalQty) res.warnings.push(`Cantitatea totală citită (${res.sumQty}) diferă de „Total Quantity” (${res.totalQty}).`);
     return res;
   };
 
@@ -322,7 +353,7 @@
     const keep = s => String(s || '').replace(/[\\/:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim();
     if (h.scenario === 'aberg') parts.push(clean(h.supShort), clean(h.carShort), d, extra ? 'PALLET ' + extra : '');
     else if (h.scenario === 'manual') parts.push(clean(h.carName), keep(extra));
-    else parts.push(clean(h.supShort), clean(h.carShort), d, clean(h.docNo));
+    else parts.push(clean(h.supShort), clean(h.carShort), d, clean(h.docNo), keep(extra));
     return parts.filter(Boolean).join(' ').replace(/\s+/g, ' ').trim() + '.xlsx';
   };
 

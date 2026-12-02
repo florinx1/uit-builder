@@ -22,7 +22,7 @@
     user: null, token: null,
     cfg: { suppliers: [], carriers: [], presets: [], addresses: [] },
     parts: new Map(), nc8: null, nc8Year: null,
-    scenario: null, h: {}, uits: [], active: 0, leftovers: [], files: { inv: [], pk: [], so: [] }
+    scenario: null, h: {}, uits: [], active: 0, leftovers: [], files: { inv: [], bpk: [], pk: [], so: [] }
   };
   const LS = {
     get: (k, d) => { try { const v = localStorage.getItem('uit_' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
@@ -142,7 +142,7 @@
     };
   }
   function newUit() {
-    S.scenario = null; S.h = blankHeader(); S.uits = []; S.active = 0; S.leftovers = []; S.files = { inv: [], pk: [], so: [] };
+    S.scenario = null; S.h = blankHeader(); S.uits = []; S.active = 0; S.leftovers = []; S.files = { inv: [], bpk: [], pk: [], so: [] };
     renderNew(); setTab('nou');
   }
   function renderNew() {
@@ -164,7 +164,7 @@
 
   function pickScenario(sc) {
     if (S.uits.length && !confirm('Schimbi scenariul? Liniile introduse se pierd.')) return;
-    S.scenario = sc; S.h = blankHeader(); S.uits = []; S.leftovers = []; S.files = { inv: [], pk: [], so: [] };
+    S.scenario = sc; S.h = blankHeader(); S.uits = []; S.leftovers = []; S.files = { inv: [], bpk: [], pk: [], so: [] };
     S.h.docType = sc === 'aberg' ? '10' : '20';
     if (sc === 'aberg') applySupplier(S.cfg.suppliers.find(s => s.id === 'ABERG'));
     if (sc === 'manual') S.uits = [{ key: uid(), extra: '', lines: [], fileName: '' }];
@@ -176,7 +176,8 @@
     let docs = '';
     if (sc === 'factura') docs = `
       <section class="card"><h2><span class="step">2</span> Încarcă factura</h2>
-        ${drop('inv', 'Factura PDF (poți pune mai multe – câte un UIT pentru fiecare)')}
+        ${drop('inv', 'Factura PDF + packing list-urile Brock (dacă le ai)')}
+        <p class="muted small">Cu packing list-uri: câte un UIT pe fiecare packing list (B01, B02…), cu greutățile din el. Fără packing list: un UIT pe factură, greutățile le completezi tu.</p>
         <div id="docsInfo"></div></section>`;
     else if (sc === 'aberg') docs = `
       <section class="card"><h2><span class="step">2</span> Încarcă documentele Aberg</h2>
@@ -386,10 +387,11 @@
         if (kind === 'foton_invoice') parsed = C.parseFotonInvoice(items);
         else if (kind === 'aberg_packing') parsed = C.parseAbergPacking(items);
         else if (kind === 'aberg_so') parsed = C.parseAbergSO(items);
+        else if (kind === 'brock_packing') parsed = C.parseBrockPacking(items);
         if (!parsed) { toast(`„${f.name}”: nu recunosc formatul documentului.`, 'err'); continue; }
-        const target = { foton_invoice: 'inv', aberg_packing: 'pk', aberg_so: 'so' }[kind];
-        if (S.scenario === 'aberg' && target === 'inv') { toast(`„${f.name}” e o factură – în scenariul Aberg pune packing list + sales orders.`, 'err'); continue; }
-        if (S.scenario === 'factura' && target !== 'inv') { toast(`„${f.name}” nu e o factură.`, 'err'); continue; }
+        const target = { foton_invoice: 'inv', brock_packing: 'bpk', aberg_packing: 'pk', aberg_so: 'so' }[kind];
+        if (S.scenario === 'aberg' && (target === 'inv' || target === 'bpk')) { toast(`„${f.name}” e o factură – în scenariul Aberg pune packing list + sales orders.`, 'err'); continue; }
+        if (S.scenario === 'factura' && target !== 'inv' && target !== 'bpk') { toast(`„${f.name}” nu e o factură sau un packing list Brock.`, 'err'); continue; }
         parsed.warnings.forEach(w => toast(f.name + ': ' + w, 'warn'));
         S.files[target] = S.files[target].filter(x => x.name !== f.name).concat([{ name: f.name, parsed }]);
       }
@@ -424,8 +426,35 @@
         S.h.docType = '20'; S.h.docNo = inv.number; S.h.docDate = inv.date;
       }
       const sup = S.cfg.suppliers.find(s => s.id === S.h.supId);
-      S.uits.forEach(u => u.lines.forEach(l => enrichLine(l, sup)));
-      $('#docsInfo').innerHTML = S.files.inv.map(f => `<p class="ok">✓ ${esc(f.name)}: factura ${esc(f.parsed.number)} din ${esc(f.parsed.date)}, ${f.parsed.lines.length} repere, total ${fmt(f.parsed.total)} ${esc(f.parsed.currency)}${Math.abs((f.parsed.sum || 0) - (f.parsed.total || 0)) < 0.011 ? ' – suma liniilor corespunde' : ' – <b class="bad">suma liniilor NU corespunde</b>'}</p>`).join('');
+      let extraInfo = '';
+      if (S.files.bpk.length) {
+        // un UIT pe fiecare packing list; prețurile din factură(i), greutățile = „Line Weight” (total pe linie)
+        const priceMap = new Map();
+        S.files.inv.forEach(f => f.parsed.lines.forEach(l => { if (!priceMap.has(l.pn.toUpperCase())) priceMap.set(l.pn.toUpperCase(), { l, inv: f.parsed }); }));
+        const used = new Map();
+        const pls = S.files.bpk.map(f => f.parsed).sort((a, b) => String(a.number).localeCompare(String(b.number)));
+        const base = Object.assign({}, S.h);
+        S.uits = pls.map(pl => {
+          const inv = (pls.length && S.files.inv.map(f => f.parsed).find(i => i.number === pl.invoiceRef)) || (S.files.inv[0] && S.files.inv[0].parsed) || null;
+          const lines = pl.lines.map((x, i) => {
+            const m = priceMap.get(x.pn.toUpperCase());
+            used.set(x.pn.toUpperCase(), (used.get(x.pn.toUpperCase()) || 0) + x.qty);
+            return { crt: i + 1, pn: x.pn, name: m ? m.l.name : '', qty: x.qty, um: 'H87', price: m ? m.l.price : null,
+              value: m ? C.r2(m.l.price * x.qty) : null, currency: m ? (m.inv.currency || 'EUR') : 'EUR',
+              net: x.weight, gross: x.weight, unitNet: x.qty ? C.r3(x.weight / x.qty) : null, lineWeight: true,
+              status: m ? '' : 'nepotrivit', soName: '' };
+          });
+          const whKey = (pl.warehouse || '').toUpperCase();
+          const whAddr = sup && sup.warehouses && sup.warehouses[whKey];
+          const h = Object.assign({}, base, { loadCC: (whAddr && whAddr.cc) || 'DE', loadCity: (whAddr && whAddr.city) || whKey, loadStreet: (whAddr && whAddr.street) || '', transportDate: base.transportDate || pl.date });
+          return { key: pl.number, extra: pl.shipment, bpk: pl, inv, h, lines: lines.map(l => enrichLine(l, sup)) };
+        });
+        S.active = 0; S.h = S.uits[0].h;
+        const missing = []; S.files.inv.forEach(f => f.parsed.lines.forEach(l => { const q = used.get(l.pn.toUpperCase()) || 0; if (q < l.qty) missing.push(`${l.pn} ${l.name} – ${l.qty - q} buc`); }));
+        extraInfo = S.files.bpk.map(f => `<p class="ok">✓ ${esc(f.name)}: ${esc(f.parsed.number)}, depozit ${esc(f.parsed.warehouse)}, ${f.parsed.lines.length} repere, ${f.parsed.sumQty} buc, ${fmt(f.parsed.sumWeight)} kg (greutate totală pe linie)</p>`).join('') +
+          (S.files.inv.length && missing.length ? `<details open><summary class="bad">${missing.length} repere din factură nu apar în packing list-urile încărcate (vin probabil în alt transport)</summary><ul>${missing.map(m => `<li>${esc(m)}</li>`).join('')}</ul></details>` : (S.files.inv.length ? '<p class="ok">✓ Toate reperele din factură se regăsesc în packing list-uri.</p>' : '<p class="bad">Încarcă și factura – din ea iau prețurile și denumirile.</p>'));
+      } else S.uits.forEach(u => u.lines.forEach(l => enrichLine(l, sup)));
+      $('#docsInfo').innerHTML = extraInfo + S.files.inv.map(f => `<p class="ok">✓ ${esc(f.name)}: factura ${esc(f.parsed.number)} din ${esc(f.parsed.date)}, ${f.parsed.lines.length} repere, total ${fmt(f.parsed.total)} ${esc(f.parsed.currency)}${Math.abs((f.parsed.sum || 0) - (f.parsed.total || 0)) < 0.011 ? ' – suma liniilor corespunde' : ' – <b class="bad">suma liniilor NU corespunde</b>'}</p>`).join('');
     } else if (S.scenario === 'aberg') {
       const pks = S.files.pk.map(f => f.parsed).sort((a, b) => (a.package || 0) - (b.package || 0));
       const sos = S.files.so.map(f => f.parsed);
@@ -450,7 +479,7 @@
     if (!S.uits.length) { box.innerHTML = '<p class="muted">Încarcă documentele la pasul 2.</p>'; renderCheck(); return; }
     if (S.active >= S.uits.length) S.active = 0;
     const u = S.uits[S.active];
-    const tabs = S.uits.length > 1 || S.scenario === 'aberg' ? `<div class="utabs">${S.uits.map((x, i) => `<button class="utab ${i === S.active ? 'on' : ''}" data-i="${i}">${S.scenario === 'aberg' ? 'Palet ' + esc(x.extra) : esc(x.inv ? x.inv.number : 'UIT ' + (i + 1))} <small>${x.lines.length} linii</small></button>`).join('')}</div>` : '';
+    const tabs = S.uits.length > 1 || S.scenario === 'aberg' ? `<div class="utabs">${S.uits.map((x, i) => `<button class="utab ${i === S.active ? 'on' : ''}" data-i="${i}">${S.scenario === 'aberg' ? 'Palet ' + esc(x.extra) : x.bpk ? 'Transport ' + esc(x.extra) + ' · ' + esc(x.bpk.warehouse) : esc(x.inv ? x.inv.number : 'UIT ' + (i + 1))} <small>${x.lines.length} linii</small></button>`).join('')}</div>` : '';
     const sumV = C.r2(u.lines.reduce((s, l) => s + (+l.value || 0), 0));
     const sumN = C.r2(u.lines.reduce((s, l) => s + (+l.net || 0), 0));
     const sumG = C.r2(u.lines.reduce((s, l) => s + (+l.gross || 0), 0));
@@ -468,9 +497,10 @@
         <tbody>${u.lines.map((l, i) => lineRow(l, i)).join('')}</tbody>
       </table></div>
       ${u.inv && u.inv.total !== null ? `<p class="muted small">Total factură: ${fmt(u.inv.total)} ${esc(u.inv.currency)} ${Math.abs(sumV - u.inv.total) < 0.011 ? '✓ corespunde' : '<b class="bad">≠ suma liniilor</b>'}</p>` : ''}
+      ${u.bpk ? `<p class="muted small">Packing list ${esc(u.bpk.number)} (depozit ${esc(u.bpk.warehouse)}, din ${esc(u.bpk.date)}): coloana „Line Weight” este greutatea <b>totală pe linie</b>, nu pe bucată – trecută ca net total și brut. Datele de transport (data, transportator, încărcare) sunt separate pentru fiecare transport: alege tab-ul ca să le completezi.</p>` : ''}
       ${u.pk ? `<p class="muted small">Packing list palet ${esc(u.extra)}: brut marfă (suma liniilor) ${fmt(u.lines.reduce((s, l) => s + (+(l.grossBase !== undefined ? l.grossBase : l.gross) || 0), 0))} kg${u.pk.palletWeight ? ` · paletul ${fmt(u.pk.palletWeight)} kg` : ''}${u.pk.totalGross ? ` · total pe packing list ${fmt(u.pk.totalGross)} kg` : ''}.
         ${u.pk.palletWeight ? `<label class="chk" style="display:inline-flex;margin-left:8px"><input type="checkbox" id="inclPal" ${u.inclPallet ? 'checked' : ''}> include greutatea paletului în brut (împărțită proporțional pe linii)</label>` : ''}</p>` : ''}`;
-    $$('.utab', box).forEach(b => b.onclick = () => { S.active = +b.dataset.i; renderLines(); });
+    $$('.utab', box).forEach(b => b.onclick = () => { S.active = +b.dataset.i; if (S.uits[S.active].h) { S.h = S.uits[S.active].h; rerenderHeader(); } renderLines(); });
     $$('tbody tr', box).forEach(tr => bindLineRow(tr, u));
     const al = $('#addLine'); if (al) al.onclick = () => { u.lines.push({ crt: u.lines.length + 1, pn: '', name: '', nc: '', qty: 1, um: 'H87', net: null, gross: null, value: null, currency: 'EUR', purpose: S.h.purpose }); renderLines(); };
     const ap = $('#addPreset'); if (ap) ap.onclick = () => addPresetDialog(u);
@@ -610,23 +640,23 @@
       if (vins.length) extra = [...new Set(u.lines.map(l => l.model).filter(Boolean))].join(' ') + ' ' + vins.map(l => l.pn.slice(-6)).join(' ');
       else extra = u.lines.map(l => l.pn).filter(Boolean).slice(0, 3).join(' ');
     }
-    if (S.scenario === 'factura') { const h = Object.assign({}, S.h, { docNo: u.inv ? u.inv.number : S.h.docNo }); return C.fileName(h, extra); }
+    if (S.scenario === 'factura') { const h = Object.assign({}, u.h || S.h, { docNo: u.inv ? u.inv.number : S.h.docNo }); return C.fileName(h, extra); }
     return C.fileName(S.h, extra);
   }
   function headerFor(u) {
-    const h = Object.assign({}, S.h);
+    const h = Object.assign({}, u.h || S.h);
     if (String(h.docType) === '10') { h.docNo = ''; h.docDate = h.transportDate; }
     if (u.inv) { h.docNo = u.inv.number; h.docDate = u.inv.date; }
     return h;
   }
   function renderCheck() {
     const box = $('#check'); if (!box) return;
-    if (!S.uits.length) { box.innerHTML = '<p class="muted">—</p>'; return; }
-    box.innerHTML = S.uits.map((u, i) => {
+    if (!S.uits.length) { box._html = null; box.innerHTML = '<p class="muted">—</p>'; return; }
+    const html = S.uits.map((u, i) => {
       const v = C.validate(headerFor(u), u.lines, S.nc8);
       const fn = u.fileName || defaultFileName(u);
       return `<div class="uitcheck">
-        <div class="row"><b>${S.scenario === 'aberg' ? 'Palet ' + esc(u.extra) : u.inv ? 'Factura ' + esc(u.inv.number) : 'UIT'}</b>
+        <div class="row"><b>${S.scenario === 'aberg' ? 'Palet ' + esc(u.extra) : u.bpk ? 'Transport ' + esc(u.extra) : u.inv ? 'Factura ' + esc(u.inv.number) : 'UIT'}</b>
           <input class="fname" data-i="${i}" value="${esc(fn)}">
           <button class="btn ${v.errors.length ? 'ghost' : ''}" data-exp="${i}" ${v.errors.length ? 'disabled title="Corectează erorile întâi"' : ''}>Descarcă Excel</button></div>
         ${v.errors.length ? `<ul class="errs">${v.errors.map(e => `<li>${esc(e)}</li>`).join('')}</ul>` : '<p class="ok">✓ Fără erori.</p>'}
@@ -634,6 +664,9 @@
       </div>`;
     }).join('') + (S.uits.length > 1 ? `<div class="row"><span class="grow"></span><button class="btn" id="expAll">Descarcă toate (${S.uits.length})</button></div>` : '') +
       `<div class="row"><span class="grow"></span><button class="btn ghost" id="btnNew">UIT nou</button></div>`;
+    // nu reconstruim dacă nu s-a schimbat nimic – altfel un click pe „Descarcă” imediat după editarea unui câmp se pierde
+    if (box._html === html) return;
+    box._html = html; box.innerHTML = html;
     $$('.fname', box).forEach(inp => inp.onchange = () => { let v = inp.value.trim(); if (!/\.xlsx$/i.test(v)) v += '.xlsx'; S.uits[+inp.dataset.i].fileName = v; inp.value = v; });
     $$('[data-exp]', box).forEach(b => b.onclick = () => exportUit(+b.dataset.exp));
     const ea = $('#expAll'); if (ea) ea.onclick = async () => { for (let i = 0; i < S.uits.length; i++) { const v = C.validate(headerFor(S.uits[i]), S.uits[i].lines, S.nc8); if (v.errors.length) return toast('Paletul/UIT-ul ' + (i + 1) + ' are erori.', 'err'); } for (let i = 0; i < S.uits.length; i++) await exportUit(i); };
@@ -656,6 +689,14 @@
       const learn = lines.filter(l => l.pn && !/^[A-HJ-NPR-Z0-9]{17}$/.test(l.pn)).map(l => ({ pn: l.pn, name: l.name, nc: l.nc, sup: S.h.supId || '', w: l.net > 0 && !l.netEst ? C.r3(l.net / l.qty) : undefined, gw: l.gross > 0 && !l.grossEst ? C.r3(l.gross / l.qty) : undefined }))
         .map(p => { Object.keys(p).forEach(k => p[k] === undefined && delete p[k]); return p; });
       await learnParts(learn).catch(e => toast('Lista de piese nu s-a putut actualiza: ' + e.message, 'warn'));
+      if (u.bpk && u.bpk.warehouse && h.loadStreet) { // ține minte adresa depozitului Brock pentru data viitoare
+        const sup = S.cfg.suppliers.find(x => x.id === h.supId);
+        const k = u.bpk.warehouse.toUpperCase();
+        if (sup && (!sup.warehouses || !sup.warehouses[k] || sup.warehouses[k].street !== h.loadStreet)) {
+          sup.warehouses = Object.assign({}, sup.warehouses, { [k]: { cc: h.loadCC, city: h.loadCity, street: h.loadStreet } });
+          await saveCfg().catch(() => { });
+        }
+      }
       await saveHistory(u, h, lines, name, blob).catch(e => toast('Istoricul nu s-a putut salva: ' + e.message, 'warn'));
       toast('Descărcat: ' + name);
     } catch (e) { console.error(e); toast('Eroare la export: ' + e.message, 'err'); }
